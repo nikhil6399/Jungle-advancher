@@ -334,12 +334,17 @@ export function updateMonkeyAnimation(
   // original procedural animation only when no animated asset was loaded.
   if (rig.animationMixer && Object.keys(rig.animationActions).length) {
     const wanted = mode === 'IDLE' || mode === 'CELEBRATE' ? 'idle' : 'run';
-    const next = rig.animationActions[wanted] ?? rig.animationActions.run ?? rig.animationActions.walk ?? rig.animationActions.idle;
-    if (next && rig.activeAnimation !== wanted) {
+    const selected = rig.animationActions[wanted]
+      ? wanted
+      : rig.animationActions.run ? 'run'
+      : rig.animationActions.walk ? 'walk'
+      : rig.animationActions.idle ? 'idle' : null;
+    const next = selected ? rig.animationActions[selected] : undefined;
+    if (next && selected && rig.activeAnimation !== selected) {
       const current = rig.activeAnimation ? rig.animationActions[rig.activeAnimation] : undefined;
       next.reset().fadeIn(0.18).play();
       current?.fadeOut(0.18);
-      rig.activeAnimation = wanted;
+      rig.activeAnimation = selected;
     }
     rig.animationMixer.update(dt);
     rig.bodyPivot.rotation.z = THREE.MathUtils.lerp(rig.bodyPivot.rotation.z, laneRoll, k);
@@ -434,7 +439,7 @@ async function attachRealisticMonkey(
 ): Promise<void> {
   const loader = new GLTFLoader();
   try {
-    let gltf;
+    let gltf: Awaited<ReturnType<GLTFLoader['loadAsync']>>;
     try {
       gltf = await loader.loadAsync(ANIMATED_MONKEY_GLB);
       if (!gltf.animations?.length) throw new Error('Animated Capuchin has no animation clips');
