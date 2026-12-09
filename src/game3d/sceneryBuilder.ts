@@ -65,6 +65,7 @@ export function buildWorldGeometry(
   const root = new THREE.Group();
   const geometries: THREE.BufferGeometry[] = [];
   const materials: THREE.Material[] = [];
+  const texturesToDispose: THREE.Texture[] = [];
 
   const trackGeo = <T extends THREE.BufferGeometry>(g: T): T => {
     geometries.push(g);
@@ -245,7 +246,7 @@ export function buildWorldGeometry(
           const offsetOut = side * (halfW + 3.8 + layer * 7.5 + ((s * 7 + layer * 3) % 4));
           const px = sample.position.x + sample.right.x * offsetOut;
           const pz = sample.position.z + sample.right.z * offsetOut;
-          const py = sample.position.y - layer * 0.4;
+          const py = sample.position.y - terrainDropAtOffset(Math.abs(offsetOut) - halfW);
           treePlacements.push({
             x: px,
             y: py,
@@ -261,7 +262,7 @@ export function buildWorldGeometry(
           const rOut = side * (halfW + 1.8);
           rockPlacements.push({
             x: sample.position.x + sample.right.x * rOut,
-            y: sample.position.y,
+            y: sample.position.y - terrainDropAtOffset(Math.abs(rOut) - halfW),
             z: sample.position.z + sample.right.z * rOut,
             scale: 0.7 + (s % 4) * 0.2,
             rot: s * 0.6,
@@ -305,14 +306,101 @@ export function buildWorldGeometry(
     }
   }
 
-  // Build Instanced Trees (Trunk + Double Canopy)
+  // Natural terrain banks follow the winding track instead of leaving the road floating above a flat plane.
+  const terrainCanvas = document.createElement('canvas');
+  terrainCanvas.width = 512;
+  terrainCanvas.height = 512;
+  const terrainCtx = terrainCanvas.getContext('2d')!;
+  terrainCtx.fillStyle = '#526b35';
+  terrainCtx.fillRect(0, 0, 512, 512);
+  let terrainSeed = 918273;
+  const terrainRand = () => {
+    terrainSeed = (terrainSeed * 16807) % 2147483647;
+    return (terrainSeed - 1) / 2147483646;
+  };
+  for (let i = 0; i < 18000; i++) {
+    const x = terrainRand() * 512;
+    const y = terrainRand() * 512;
+    const r = 0.5 + terrainRand() * 2.4;
+    terrainCtx.fillStyle = terrainRand() > 0.48
+      ? 'rgba(25,55,24,0.22)'
+      : 'rgba(190,166,91,0.18)';
+    terrainCtx.beginPath();
+    terrainCtx.ellipse(x, y, r * 1.8, r, terrainRand() * Math.PI, 0, Math.PI * 2);
+    terrainCtx.fill();
+  }
+  for (let i = 0; i < 900; i++) {
+    const x = terrainRand() * 512;
+    const y = terrainRand() * 512;
+    terrainCtx.strokeStyle = 'rgba(170,190,105,0.22)';
+    terrainCtx.lineWidth = 1;
+    terrainCtx.beginPath();
+    terrainCtx.moveTo(x, y);
+    terrainCtx.lineTo(x + (terrainRand() - 0.5) * 4, y - 2 - terrainRand() * 5);
+    terrainCtx.stroke();
+  }
+  const terrainTexture = new THREE.CanvasTexture(terrainCanvas);
+  terrainTexture.colorSpace = THREE.SRGBColorSpace;
+  terrainTexture.wrapS = THREE.RepeatWrapping;
+  terrainTexture.wrapT = THREE.RepeatWrapping;
+  terrainTexture.repeat.set(18, 18);
+  terrainTexture.anisotropy = Math.min(8, textures.junglePath.anisotropy);
+  texturesToDispose.push(terrainTexture);
+  const terrainMat = trackMat(new THREE.MeshStandardMaterial({
+    map: terrainTexture,
+    color: 0xb0bd8a,
+    roughness: 0.98,
+    metalness: 0,
+  }));
+
+  const terrainOffsets = [halfW, halfW + 0.7, halfW + 4, halfW + 12, halfW + 28, halfW + 55, halfW + 92];
+  const terrainDrops = [0.03, 0.12, 0.42, 1.05, 2.15, 4.15, 7.2];
+  for (const cs of map.segments) {
+    if (cs.segment.kind === 'bridge' || cs.segment.kind === 'broken_bridge' || cs.segment.kind === 'tunnel') continue;
+    for (const side of [-1, 1]) {
+      const positions: number[] = [];
+      const uvs: number[] = [];
+      const indices: number[] = [];
+      for (let i = 0; i < cs.samples.length; i++) {
+        const sm = cs.samples[i];
+        const rightX = Math.cos(sm.yaw);
+        const rightZ = -Math.sin(sm.yaw);
+        for (let j = 0; j < terrainOffsets.length; j++) {
+          const outward = terrainOffsets[j];
+          const wave = Math.sin(sm.sLocal * 0.11 + j * 1.7 + side) * 0.12
+            + Math.cos(sm.sLocal * 0.047 + j * 0.8) * 0.16;
+          const x = sm.x + rightX * outward * side;
+          const z = sm.z + rightZ * outward * side;
+          const y = sm.y - terrainDrops[j] + wave * (j / (terrainOffsets.length - 1));
+          positions.push(x, y, z);
+          uvs.push(sm.sLocal * 0.035, j * 0.22);
+          if (i < cs.samples.length - 1 && j < terrainOffsets.length - 1) {
+            const a = i * terrainOffsets.length + j;
+            const b = a + terrainOffsets.length;
+            indices.push(a, a + 1, b, a + 1, b + 1, b);
+          }
+        }
+      }
+      const terrainGeo = trackGeo(new THREE.BufferGeometry());
+      terrainGeo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+      terrainGeo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+      terrainGeo.setIndex(indices);
+      terrainGeo.computeVertexNormals();
+      const bank = new THREE.Mesh(terrainGeo, terrainMat);
+      bank.receiveShadow = true;
+      bank.frustumCulled = false;
+      root.add(bank);
+    }
+  }
+
+  // Build Instanced Trees (natural tapered trunks and softer layered leaf crowns)
   if (treePlacements.length > 0) {
-    const trunkGeo = trackGeo(new THREE.CylinderGeometry(0.42, 0.72, 7.5, 8));
-    trunkGeo.translate(0, 3.75, 0);
-    const canopyLowGeo = trackGeo(new THREE.DodecahedronGeometry(2.7, 1));
-    canopyLowGeo.translate(0, 7.6, 0);
-    const canopyTopGeo = trackGeo(new THREE.DodecahedronGeometry(1.9, 1));
-    canopyTopGeo.translate(0.4, 9.8, 0.2);
+    const trunkGeo = trackGeo(new THREE.CylinderGeometry(0.34, 0.82, 8.2, 9));
+    trunkGeo.translate(0, 4.1, 0);
+    const canopyLowGeo = trackGeo(new THREE.SphereGeometry(2.9, 10, 8));
+    canopyLowGeo.translate(0, 7.9, 0);
+    const canopyTopGeo = trackGeo(new THREE.SphereGeometry(2.15, 10, 8));
+    canopyTopGeo.translate(0.35, 10.0, 0.15);
 
     const trunkInst = new THREE.InstancedMesh(trunkGeo, barkMat, treePlacements.length);
     const canopyLowInst = new THREE.InstancedMesh(
@@ -336,8 +424,18 @@ export function buildWorldGeometry(
       dummy.updateMatrix();
 
       trunkInst.setMatrixAt(idx, dummy.matrix);
-      canopyLowInst.setMatrixAt(idx, dummy.matrix);
-      canopyTopInst.setMatrixAt(idx, dummy.matrix);
+      const canopyLow = new THREE.Object3D();
+      canopyLow.position.set(tp.x, tp.y, tp.z);
+      canopyLow.rotation.y = tp.rot;
+      canopyLow.scale.set(tp.scale * 1.16, tp.scale * 0.92, tp.scale * 1.12);
+      canopyLow.updateMatrix();
+      const canopyTop = new THREE.Object3D();
+      canopyTop.position.set(tp.x, tp.y, tp.z);
+      canopyTop.rotation.y = tp.rot + 0.35;
+      canopyTop.scale.set(tp.scale * 1.04, tp.scale * 0.95, tp.scale);
+      canopyTop.updateMatrix();
+      canopyLowInst.setMatrixAt(idx, canopyLow.matrix);
+      canopyTopInst.setMatrixAt(idx, canopyTop.matrix);
 
       if (tp.golden) {
         color.setHex(idx % 2 === 0 ? 0xf59e0b : 0x65a30d);
@@ -365,7 +463,7 @@ export function buildWorldGeometry(
 
   // Instanced Roadside Rocks
   if (rockPlacements.length > 0) {
-    const rGeo = trackGeo(new THREE.DodecahedronGeometry(1.15, 0));
+    const rGeo = trackGeo(new THREE.IcosahedronGeometry(1.05, 1));
     const rInst = new THREE.InstancedMesh(rGeo, stoneMat, rockPlacements.length);
     const dummy = new THREE.Object3D();
     rockPlacements.forEach((rp, idx) => {
@@ -382,13 +480,13 @@ export function buildWorldGeometry(
   }
 
   // Distant Mountain Ring + Lush Terrain Ground Plane
-  const floorGeo = trackGeo(new THREE.PlaneGeometry(1800, 1800));
+  const floorGeo = trackGeo(new THREE.PlaneGeometry(2200, 2200));
   floorGeo.rotateX(-Math.PI / 2);
   const floorMat = trackMat(
-    new THREE.MeshStandardMaterial({ color: 0x144525, roughness: 0.95 })
+    new THREE.MeshStandardMaterial({ color: 0x263c25, roughness: 1, metalness: 0 })
   );
   const floor = new THREE.Mesh(floorGeo, floorMat);
-  floor.position.set(160, -14, -180);
+  floor.position.set(160, -52, -180);
   root.add(floor);
 
   const mtGeo = trackGeo(new THREE.ConeGeometry(48, 82, 6));
@@ -536,8 +634,22 @@ export function buildWorldGeometry(
     dispose: () => {
       geometries.forEach((g) => g.dispose());
       materials.forEach((m) => m.dispose());
+      texturesToDispose.forEach((t) => t.dispose());
     },
   };
+}
+
+function terrainDropAtOffset(distanceFromPathEdge: number): number {
+  const offsets = [0, 0.7, 4, 12, 28, 55, 92];
+  const drops = [0.03, 0.12, 0.42, 1.05, 2.15, 4.15, 7.2];
+  const d = Math.max(0, distanceFromPathEdge);
+  for (let i = 0; i < offsets.length - 1; i++) {
+    if (d <= offsets[i + 1]) {
+      const t = (d - offsets[i]) / (offsets[i + 1] - offsets[i]);
+      return THREE.MathUtils.lerp(drops[i], drops[i + 1], t);
+    }
+  }
+  return drops[drops.length - 1];
 }
 
 function buildSegmentRibbon(
@@ -605,15 +717,15 @@ function buildSegmentRibbon(
         sm.x - rx * halfW,
         sm.y,
         sm.z - rz * halfW,
-        sm.x - rx * (halfW + 1.8),
-        sm.y - 3.5,
-        sm.z - rz * (halfW + 1.8),
+        sm.x - rx * (halfW + 0.7),
+        sm.y - 0.12,
+        sm.z - rz * (halfW + 0.7),
         sm.x + rx * halfW,
         sm.y,
         sm.z + rz * halfW,
-        sm.x + rx * (halfW + 1.8),
-        sm.y - 3.5,
-        sm.z + rz * (halfW + 1.8)
+        sm.x + rx * (halfW + 0.7),
+        sm.y - 0.12,
+        sm.z + rz * (halfW + 0.7)
       );
       if (i < samples.length - 1) {
         const b = i * 4;
