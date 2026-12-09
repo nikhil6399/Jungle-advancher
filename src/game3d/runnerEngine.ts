@@ -88,6 +88,8 @@ export class JungleRunnerEngine3D {
   private frameId = 0;
   private lastNow = 0;
   private elapsed = 0;
+  // Brief front-facing close-up when a new run begins.
+  private introFaceTimer = 0;
 
   // Player run state
   private totalDistance = 0; // Unbounded total meters run
@@ -259,6 +261,7 @@ export class JungleRunnerEngine3D {
 
   public resetRun(region: RegionId, menuPreview = false): void {
     this.isMenuPreview = menuPreview;
+    this.introFaceTimer = menuPreview ? 0 : 2.8;
     this.startRegion = region;
     this.currentRegion = region;
     this.gameOverTriggered = false;
@@ -815,21 +818,31 @@ export class JungleRunnerEngine3D {
     speed: number,
     dt: number
   ): void {
-    // Camera sits behind monkey (along -forward) and looks down path ahead
-    const camDistBack = this.isMenuPreview ? 5.2 : 5.7;
-    const camHeight = this.isMenuPreview ? 2.9 : 3.55;
-    const laneTrackX = this.laneX * 0.45;
-
-    _camTargetPos
-      .copy(cur.position)
-      .addScaledVector(cur.right, laneTrackX)
-      .addScaledVector(cur.forward, -camDistBack)
-      .add(new THREE.Vector3(0, camHeight + this.yAbovePath * 0.35, 0));
-
-    _camLookPos
-      .copy(ahead.position)
-      .addScaledVector(ahead.right, laneTrackX * 0.5)
-      .add(new THREE.Vector3(0, 1.35, 0));
+    // Show the monkey's face in a short cinematic intro, then return to chase view.
+    if (this.introFaceTimer > 0 && !this.isMenuPreview) {
+      this.introFaceTimer = Math.max(0, this.introFaceTimer - dt);
+      _camTargetPos
+        .copy(cur.position)
+        .addScaledVector(cur.forward, 1.75)
+        .add(new THREE.Vector3(0, 1.55 + this.yAbovePath * 0.25, 0));
+      _camLookPos
+        .copy(cur.position)
+        .add(new THREE.Vector3(0, 1.28 + this.yAbovePath * 0.2, 0));
+    } else {
+      // Normal third-person camera behind the monkey.
+      const camDistBack = this.isMenuPreview ? 5.2 : 5.7;
+      const camHeight = this.isMenuPreview ? 2.9 : 3.55;
+      const laneTrackX = this.laneX * 0.45;
+      _camTargetPos
+        .copy(cur.position)
+        .addScaledVector(cur.right, laneTrackX)
+        .addScaledVector(cur.forward, -camDistBack)
+        .add(new THREE.Vector3(0, camHeight + this.yAbovePath * 0.35, 0));
+      _camLookPos
+        .copy(ahead.position)
+        .addScaledVector(ahead.right, laneTrackX * 0.5)
+        .add(new THREE.Vector3(0, 1.35, 0));
+    }
 
     const posAlpha = 1 - Math.exp(-9.5 * dt);
     const lookAlpha = 1 - Math.exp(-11 * dt);
@@ -846,7 +859,7 @@ export class JungleRunnerEngine3D {
     this.camera.lookAt(this.camSmoothedLook);
 
     // Dynamic FOV boost + subtle turn banking
-    const targetFov = this.boostTimer > 0 ? 74 : 63 + Math.max(0, speed - 14.5) * 0.45;
+    const targetFov = this.introFaceTimer > 0 ? 48 : this.boostTimer > 0 ? 74 : 63 + Math.max(0, speed - 14.5) * 0.45;
     if (Math.abs(this.camera.fov - targetFov) > 0.05) {
       this.camera.fov = THREE.MathUtils.lerp(this.camera.fov, targetFov, Math.min(1, dt * 6));
       this.camera.updateProjectionMatrix();
