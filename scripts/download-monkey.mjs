@@ -45,7 +45,7 @@ async function discoverAnimatedCapuchinUrl() {
     : html;
 
   const rawCandidates = [
-    ...nearby.matchAll(/(?:https?:)?\/\/[^"'<>\\s]+?\.glb(?:\?[^"'<>\\s]*)?/gi),
+    ...nearby.matchAll(/(?:https?:)?\/\/[^"'<>\s]+?\.glb(?:\?[^"'<>\s]*)?/gi),
     ...nearby.matchAll(/(?:href|src|data-[a-z-]+)=[\"']([^\"']+\.glb(?:\?[^\"']*)?)[\"']/gi),
   ];
   const candidates = [...new Set(rawCandidates.map((match) => {
