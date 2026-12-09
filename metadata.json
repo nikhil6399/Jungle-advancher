@@ -1,0 +1,6 @@
+{
+  "name": "Jungle Adventure Kids",
+  "description": "A vibrant 2.5D cartoon side-scrolling jungle platformer and explorable open jungle world optimized for mobile touchscreens.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
