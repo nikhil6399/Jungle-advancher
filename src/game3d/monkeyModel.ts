@@ -461,15 +461,16 @@ async function attachRealisticMonkey(
     model.rotation.y = Math.PI;
     const originalBounds = new THREE.Box3().setFromObject(model);
     const size = originalBounds.getSize(new THREE.Vector3());
-    const longest = Math.max(size.x, size.z);
-    if (!Number.isFinite(longest) || longest <= 0 || size.y <= 0) {
+    const hasNodeAnimations = Boolean(gltf.animations?.length);
+    if (!Number.isFinite(size.y) || size.y <= 0 || size.x <= 0 || size.z <= 0) {
       throw new Error('Invalid monkey model bounds');
     }
-    model.scale.setScalar(1.25 / longest);
+    // A quadruped is naturally lower than the old upright placeholder. Give
+    // it a clear 1.05 m body height; preserve the old static fallback sizing.
+    model.scale.setScalar((hasNodeAnimations ? 1.05 : 1.5) / size.y);
     const scaledBounds = new THREE.Box3().setFromObject(model);
     model.position.y = -0.85 - scaledBounds.min.y;
 
-    const hasNodeAnimations = Boolean(gltf.animations?.length);
     const animatedSet = new Set(animatedParts);
     for (const child of bodyPivot.children) {
       // The rigged Capuchin already contains its own animated limbs and tail.
