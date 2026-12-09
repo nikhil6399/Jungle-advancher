@@ -1,25 +1,94 @@
-import { mkdir, access } from 'node:fs/promises';
+import { mkdir, access, writeFile } from 'node:fs/promises';
 import { constants } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 
-const modelUrl = 'https://cdn.mint.gg/owned-artifacts/24a574f958b4280c64db58d2b553ea1a0519cba985b7c06febe1c498bb6eaff4';
-const outputPath = resolve('public/models/capuchin.glb');
+const animatedPath = resolve('public/models/capuchin-animated.glb');
+const staticPath = resolve('public/models/capuchin.glb');
+const pageUrl = 'https://vinish.dev/free-3d-models/monkeys-and-apes';
+const staticUrl = 'https://cdn.mint.gg/owned-artifacts/24a574f958b4280c64db58d2b553ea1a0519cba985b7c06febe1c498bb6eaff4';
 
-try {
-  await access(outputPath, constants.F_OK);
-  console.log('Capuchin model already bundled; skipping download.');
-} catch {
+async function exists(path) {
+  try { await access(path, constants.F_OK); return true; } catch { return false; }
+}
+
+function looksLikeGlb(bytes) {
+  return bytes.byteLength > 100_000 &&
+    bytes[0] === 0x67 && bytes[1] === 0x6c &&
+    bytes[2] === 0x54 && bytes[3] === 0x46;
+}
+
+async function saveGlb(url, path, label) {
+  const response = await fetch(url, { redirect: 'follow' });
+  if (!response.ok) throw new Error(`${label}: HTTP ${response.status}`);
+  const bytes = new Uint8Array(await response.arrayBuffer());
+  if (!looksLikeGlb(bytes)) throw new Error(`${label}: response is not a valid GLB file`);
+  await mkdir(dirname(path), { recursive: true });
+  await writeFile(path, bytes);
+  console.log(`Bundled ${label} (${bytes.byteLength} bytes).`);
+}
+
+async function discoverAnimatedCapuchinUrl() {
+  // An explicit URL is useful if the asset host changes its page markup.
+  if (process.env.MONKEY_ANIMATED_MODEL_URL) return process.env.MONKEY_ANIMATED_MODEL_URL;
+
+  const response = await fetch(pageUrl, {
+    headers: { 'user-agent': 'JungleAdventureGame asset downloader' },
+    redirect: 'follow',
+  });
+  if (!response.ok) throw new Error(`Monkey model catalogue: HTTP ${response.status}`);
+  let html = await response.text();
+  html = html.replaceAll('\\/', '/').replaceAll('&amp;', '&');
+
+  const capuchinIndex = html.toLowerCase().indexOf('capuchin monkey');
+  const nearby = capuchinIndex >= 0
+    ? html.slice(Math.max(0, capuchinIndex - 6000), capuchinIndex + 12000)
+    : html;
+
+  const rawCandidates = [
+    ...nearby.matchAll(/(?:https?:)?\/\/[^"'<>\\s]+?\.glb(?:\?[^"'<>\\s]*)?/gi),
+    ...nearby.matchAll(/(?:href|src|data-[a-z-]+)=[\"']([^\"']+\.glb(?:\?[^\"']*)?)[\"']/gi),
+  ];
+  const candidates = [...new Set(rawCandidates.map((match) => {
+    const value = match[1] ?? match[0];
+    return new URL(value.startsWith('//') ? `https:${value}` : value, pageUrl).href;
+  }))];
+
+  // Prefer a file whose URL identifies Capuchin; otherwise try catalogue GLBs
+  // found in the Capuchin card's nearby markup, validating the downloaded bytes.
+  candidates.sort((a, b) => Number(b.toLowerCase().includes('capuchin')) - Number(a.toLowerCase().includes('capuchin')));
+  if (!candidates.length) throw new Error('Could not find a GLB download link in the Capuchin model card.');
+  return candidates;
+}
+
+if (!(await exists(animatedPath))) {
   try {
-    await mkdir(dirname(outputPath), { recursive: true });
-    console.log('Downloading the CC0 Capuchin model for the offline game build...');
-    const response = await fetch(modelUrl);
-    if (!response.ok) throw new Error(`HTTP ${response.status}`);
-    const bytes = new Uint8Array(await response.arrayBuffer());
-    if (bytes.byteLength < 100_000) throw new Error('Downloaded model file is unexpectedly small.');
-    const { writeFile } = await import('node:fs/promises');
-    await writeFile(outputPath, bytes);
-    console.log(`Bundled Capuchin model (${bytes.byteLength} bytes).`);
+    console.log('Finding the animated Capuchin GLB (Idle/Walk/Run)...');
+    const discovered = await discoverAnimatedCapuchinUrl();
+    const urls = Array.isArray(discovered) ? discovered : [discovered];
+    let downloaded = false;
+    for (const url of urls) {
+      try {
+        await saveGlb(url, animatedPath, 'animated Capuchin model');
+        downloaded = true;
+        break;
+      } catch (error) {
+        console.warn('Skipping candidate model URL:', error.message);
+      }
+    }
+    if (!downloaded) throw new Error('No candidate URL returned a valid animated GLB.');
   } catch (error) {
-    console.warn('Could not download the optional Capuchin model. The game will use its built-in monkey fallback.', error);
+    console.warn('Animated Capuchin was not bundled; the game will try the existing static model.', error);
   }
+} else {
+  console.log('Animated Capuchin already bundled; skipping download.');
+}
+
+if (!(await exists(staticPath))) {
+  try {
+    await saveGlb(staticUrl, staticPath, 'CC0 static Capuchin fallback');
+  } catch (error) {
+    console.warn('Static fallback could not be downloaded. The built-in monkey will remain available.', error);
+  }
+} else {
+  console.log('Static Capuchin fallback already bundled; skipping download.');
 }
