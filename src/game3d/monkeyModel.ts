@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 
 export interface MonkeyRig {
   root: THREE.Group;
@@ -276,6 +277,10 @@ export function createMonkeyRig(): MonkeyRig {
   contactShadow.position.y = 0.03;
   root.add(contactShadow);
 
+  // Load the bundled CC0 Capuchin model asynchronously from the app's own assets. If loading fails, the
+  // original procedural monkey remains visible as a safe offline fallback.
+  void attachRealisticMonkey(bodyPivot, [armL, armR, legL, legR, tailBase, tailMid, tailTip]);
+
   return {
     root,
     bodyPivot,
@@ -386,5 +391,48 @@ export function updateMonkeyAnimation(
     rig.shieldOrb.rotation.y += dt * 1.6;
     const pulse = 1 + Math.sin(elapsed * 5) * 0.04;
     rig.shieldOrb.scale.setScalar(pulse);
+  }
+}
+
+
+const REAL_MONKEY_GLB = '/models/capuchin.glb';
+
+async function attachRealisticMonkey(
+  bodyPivot: THREE.Group,
+  animatedParts: THREE.Object3D[]
+): Promise<void> {
+  try {
+    const gltf = await new GLTFLoader().loadAsync(REAL_MONKEY_GLB);
+    const model = gltf.scene;
+    model.traverse((object) => {
+      if (object instanceof THREE.Mesh) {
+        object.castShadow = true;
+        object.receiveShadow = true;
+      }
+    });
+
+    // The source model is a static, realistic Capuchin mesh. Normalize it to
+    // the runner's character height and align its forward direction with the
+    // existing -Z-facing procedural character.
+    model.rotation.y = Math.PI;
+    const originalBounds = new THREE.Box3().setFromObject(model);
+    const originalHeight = originalBounds.max.y - originalBounds.min.y;
+    if (!Number.isFinite(originalHeight) || originalHeight <= 0) {
+      throw new Error('Invalid monkey model bounds');
+    }
+    model.scale.setScalar(1.5 / originalHeight);
+    const scaledBounds = new THREE.Box3().setFromObject(model);
+    model.position.y = -0.85 - scaledBounds.min.y;
+
+    // Keep the detailed static monkey for its realistic body, but retain the
+    // articulated procedural arms, legs and tail so RUN/JUMP/SLIDE still move.
+    // Hiding every child here used to disable the visible limb animation.
+    const animatedSet = new Set(animatedParts);
+    for (const child of bodyPivot.children) {
+      if (!animatedSet.has(child)) child.visible = false;
+    }
+    bodyPivot.add(model);
+  } catch (error) {
+    console.warn('Detailed monkey model unavailable; using built-in monkey.', error);
   }
 }

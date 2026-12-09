@@ -42,28 +42,41 @@ export function createJungleTextures(renderer: THREE.WebGLRenderer): JungleTextu
     ctx.fillStyle = '#7c4c27';
     ctx.fillRect(0, 0, w, h);
 
-    // Grassy outer edges
-    ctx.fillStyle = '#228b3b';
-    ctx.fillRect(0, 0, 28, h);
-    ctx.fillRect(w - 28, 0, 28, h);
-    ctx.fillStyle = '#38b54f';
-    ctx.fillRect(0, 0, 16, h);
-    ctx.fillRect(w - 16, 0, 16, h);
+    // Uneven grassy verge rather than perfectly straight painted lane stripes
+    for (let i = 0; i < 150; i++) {
+      const y = (i * 47) % h;
+      const edgeW = 9 + (i % 7) * 3;
+      ctx.fillStyle = i % 2 === 0 ? 'rgba(45,112,48,0.62)' : 'rgba(34,88,39,0.55)';
+      ctx.beginPath();
+      ctx.ellipse(10 + (i % 5) * 2, y, edgeW, 4 + (i % 4), 0, 0, Math.PI * 2);
+      ctx.ellipse(w - 10 - (i % 5) * 2, y + 9, edgeW, 5 + (i % 3), 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
 
-    // Subtle 3-lane worn dirt tracks
-    ctx.fillStyle = '#8f5b31';
-    ctx.fillRect(42, 0, 44, h);
-    ctx.fillRect(106, 0, 44, h);
-    ctx.fillRect(170, 0, 44, h);
-
-    // Organic pebbles & leaf flecks
-    for (let i = 0; i < 120; i++) {
+    // Irregular worn-earth patches, tiny stones and scattered leaf litter
+    for (let i = 0; i < 190; i++) {
       const px = (i * 53) % w;
       const py = (i * 89) % h;
-      ctx.fillStyle = i % 3 === 0 ? 'rgba(255,220,180,0.12)' : 'rgba(50,25,10,0.18)';
+      ctx.fillStyle = i % 4 === 0 ? 'rgba(176,126,72,0.22)' : 'rgba(48,28,15,0.14)';
       ctx.beginPath();
-      ctx.ellipse(px, py, 3 + (i % 4), 2 + (i % 3), 0, 0, Math.PI * 2);
+      ctx.ellipse(px, py, 5 + (i % 7), 2 + (i % 4), (i % 9) * 0.17, 0, Math.PI * 2);
       ctx.fill();
+      if (i % 5 === 0) {
+        ctx.fillStyle = 'rgba(180,170,130,0.32)';
+        ctx.beginPath();
+        ctx.arc((px + 17) % w, (py + 11) % h, 1.5 + (i % 3), 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+    for (let i = 0; i < 65; i++) {
+      const px = (i * 71 + 19) % w;
+      const py = (i * 43 + 7) % h;
+      ctx.strokeStyle = 'rgba(62,92,35,0.5)';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(px, py);
+      ctx.lineTo(px + (i % 2 ? 4 : -3), py - 3 - (i % 4));
+      ctx.stroke();
     }
   }, maxAniso, 1, 2);
 
