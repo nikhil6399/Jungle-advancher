@@ -469,13 +469,16 @@ async function attachRealisticMonkey(
     const scaledBounds = new THREE.Box3().setFromObject(model);
     model.position.y = -0.85 - scaledBounds.min.y;
 
+    const hasNodeAnimations = Boolean(gltf.animations?.length);
     const animatedSet = new Set(animatedParts);
     for (const child of bodyPivot.children) {
-      if (!animatedSet.has(child)) child.visible = false;
+      // The rigged Capuchin already contains its own animated limbs and tail.
+      // The static fallback needs the old procedural limbs to keep moving.
+      if (hasNodeAnimations || !animatedSet.has(child)) child.visible = false;
     }
     bodyPivot.add(model);
 
-    if (gltf.animations?.length) {
+    if (hasNodeAnimations) {
       rig.animationMixer = new THREE.AnimationMixer(model);
       for (const clip of gltf.animations) {
         const name = clip.name.toLowerCase();
