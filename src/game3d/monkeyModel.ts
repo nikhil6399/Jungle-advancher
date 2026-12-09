@@ -347,6 +347,9 @@ export function updateMonkeyAnimation(
       rig.activeAnimation = selected;
     }
     rig.animationMixer.update(dt);
+    const shadowScale = Math.max(0.38, 1 - jumpHeightAbovePath * 0.25);
+    rig.contactShadow.scale.setScalar(shadowScale);
+    rig.contactShadow.position.y = -jumpHeightAbovePath + 0.03;
     rig.bodyPivot.rotation.z = THREE.MathUtils.lerp(rig.bodyPivot.rotation.z, laneRoll, k);
     if (rig.shieldOrb.visible) {
       rig.shieldOrb.rotation.y += dt * 1.6;
@@ -456,8 +459,8 @@ async function attachRealisticMonkey(
       }
     });
 
-    // Source GLBs are +Z forward and Y-up. Keep proportions and normalize
-    // the longest horizontal dimension to the runner's character footprint.
+    // Source GLBs are +Z forward and Y-up. Keep proportions and size the
+    // quadruped by its real model height for a clear chase-camera silhouette.
     model.rotation.y = Math.PI;
     const originalBounds = new THREE.Box3().setFromObject(model);
     const size = originalBounds.getSize(new THREE.Vector3());
