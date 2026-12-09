@@ -54,9 +54,10 @@ async function discoverAnimatedCapuchinUrl() {
   let html = await response.text();
   html = html.replaceAll('\\/', '/').replaceAll('&amp;', '&');
 
-  const capuchinIndex = html.toLowerCase().indexOf('capuchin monkey');
-  const nearby = capuchinIndex >= 0
-    ? html.slice(Math.max(0, capuchinIndex - 6000), capuchinIndex + 12000)
+  const lowerHtml = html.toLowerCase();
+  const capuchinMatches = [...lowerHtml.matchAll(/capuchin monkey/g)].map((match) => match.index ?? 0);
+  const nearby = capuchinMatches.length
+    ? capuchinMatches.map((index) => html.slice(Math.max(0, index - 2500), index + 5000)).join('\\n')
     : html;
 
   const rawCandidates = [
