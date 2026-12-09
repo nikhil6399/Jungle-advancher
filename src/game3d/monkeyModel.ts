@@ -15,6 +15,9 @@ export interface MonkeyRig {
   bandanaTail: THREE.Mesh;
   shieldOrb: THREE.Mesh;
   contactShadow: THREE.Mesh;
+  animationMixer: THREE.AnimationMixer | null;
+  animationActions: Record<string, THREE.AnimationAction>;
+  activeAnimation: string | null;
   dispose: () => void;
 }
 
@@ -277,11 +280,7 @@ export function createMonkeyRig(): MonkeyRig {
   contactShadow.position.y = 0.03;
   root.add(contactShadow);
 
-  // Load the bundled CC0 Capuchin model asynchronously from the app's own assets. If loading fails, the
-  // original procedural monkey remains visible as a safe offline fallback.
-  void attachRealisticMonkey(bodyPivot, [armL, armR, legL, legR, tailBase, tailMid, tailTip]);
-
-  return {
+  const rig: MonkeyRig = {
     root,
     bodyPivot,
     headGroup,
@@ -295,6 +294,9 @@ export function createMonkeyRig(): MonkeyRig {
     bandanaTail,
     shieldOrb,
     contactShadow,
+    animationMixer: null,
+    animationActions: {},
+    activeAnimation: null,
     dispose: () => {
       geometries.forEach((g) => g.dispose());
       furMat.dispose();
@@ -307,8 +309,14 @@ export function createMonkeyRig(): MonkeyRig {
       shieldMat.dispose();
       shadowMat.dispose();
       shadowTex.dispose();
+      rig.animationMixer?.stopAllAction();
     },
   };
+
+  // Prefer the animated, node-rigged Capuchin. If it is unavailable, the
+  // previous detailed static model and then the procedural model remain fallbacks.
+  void attachRealisticMonkey(rig, bodyPivot, [armL, armR, legL, legR, tailBase, tailMid, tailTip]);
+  return rig;
 }
 
 export function updateMonkeyAnimation(
@@ -321,6 +329,27 @@ export function updateMonkeyAnimation(
   dt: number
 ): void {
   const k = Math.min(1, dt * 16);
+
+  // A real quadruped model owns its own node animation clips. Keep the
+  // original procedural animation only when no animated asset was loaded.
+  if (rig.animationMixer && Object.keys(rig.animationActions).length) {
+    const wanted = mode === 'IDLE' || mode === 'CELEBRATE' ? 'idle' : 'run';
+    const next = rig.animationActions[wanted] ?? rig.animationActions.run ?? rig.animationActions.walk ?? rig.animationActions.idle;
+    if (next && rig.activeAnimation !== wanted) {
+      const current = rig.activeAnimation ? rig.animationActions[rig.activeAnimation] : undefined;
+      next.reset().fadeIn(0.18).play();
+      current?.fadeOut(0.18);
+      rig.activeAnimation = wanted;
+    }
+    rig.animationMixer.update(dt);
+    rig.bodyPivot.rotation.z = THREE.MathUtils.lerp(rig.bodyPivot.rotation.z, laneRoll, k);
+    if (rig.shieldOrb.visible) {
+      rig.shieldOrb.rotation.y += dt * 1.6;
+      const pulse = 1 + Math.sin(elapsed * 5) * 0.04;
+      rig.shieldOrb.scale.setScalar(pulse);
+    }
+    return;
+  }
 
   // Contact shadow shrinks smoothly as monkey leaps upward
   const shadowScale = Math.max(0.38, 1 - jumpHeightAbovePath * 0.25);
@@ -395,14 +424,25 @@ export function updateMonkeyAnimation(
 }
 
 
-const REAL_MONKEY_GLB = '/models/capuchin.glb';
+const ANIMATED_MONKEY_GLB = '/models/capuchin-animated.glb';
+const STATIC_MONKEY_GLB = '/models/capuchin.glb';
 
 async function attachRealisticMonkey(
+  rig: MonkeyRig,
   bodyPivot: THREE.Group,
   animatedParts: THREE.Object3D[]
 ): Promise<void> {
+  const loader = new GLTFLoader();
   try {
-    const gltf = await new GLTFLoader().loadAsync(REAL_MONKEY_GLB);
+    let gltf;
+    try {
+      gltf = await loader.loadAsync(ANIMATED_MONKEY_GLB);
+      if (!gltf.animations?.length) throw new Error('Animated Capuchin has no animation clips');
+    } catch (animatedError) {
+      console.warn('Animated Capuchin unavailable; trying the bundled static model.', animatedError);
+      gltf = await loader.loadAsync(STATIC_MONKEY_GLB);
+    }
+
     const model = gltf.scene;
     model.traverse((object) => {
       if (object instanceof THREE.Mesh) {
@@ -411,27 +451,42 @@ async function attachRealisticMonkey(
       }
     });
 
-    // The source model is a static, realistic Capuchin mesh. Normalize it to
-    // the runner's character height and align its forward direction with the
-    // existing -Z-facing procedural character.
+    // Source GLBs are +Z forward and Y-up. Keep proportions and normalize
+    // the longest horizontal dimension to the runner's character footprint.
     model.rotation.y = Math.PI;
     const originalBounds = new THREE.Box3().setFromObject(model);
-    const originalHeight = originalBounds.max.y - originalBounds.min.y;
-    if (!Number.isFinite(originalHeight) || originalHeight <= 0) {
+    const size = originalBounds.getSize(new THREE.Vector3());
+    const longest = Math.max(size.x, size.z);
+    if (!Number.isFinite(longest) || longest <= 0 || size.y <= 0) {
       throw new Error('Invalid monkey model bounds');
     }
-    model.scale.setScalar(1.5 / originalHeight);
+    model.scale.setScalar(1.25 / longest);
     const scaledBounds = new THREE.Box3().setFromObject(model);
     model.position.y = -0.85 - scaledBounds.min.y;
 
-    // Keep the detailed static monkey for its realistic body, but retain the
-    // articulated procedural arms, legs and tail so RUN/JUMP/SLIDE still move.
-    // Hiding every child here used to disable the visible limb animation.
     const animatedSet = new Set(animatedParts);
     for (const child of bodyPivot.children) {
       if (!animatedSet.has(child)) child.visible = false;
     }
     bodyPivot.add(model);
+
+    if (gltf.animations?.length) {
+      rig.animationMixer = new THREE.AnimationMixer(model);
+      for (const clip of gltf.animations) {
+        const name = clip.name.toLowerCase();
+        if (name.includes('idle')) rig.animationActions.idle = rig.animationMixer.clipAction(clip);
+        else if (name.includes('run')) rig.animationActions.run = rig.animationMixer.clipAction(clip);
+        else if (name.includes('walk')) rig.animationActions.walk = rig.animationMixer.clipAction(clip);
+      }
+      const first = rig.animationActions.run ?? rig.animationActions.walk ?? rig.animationActions.idle;
+      if (first) {
+        first.play();
+        rig.activeAnimation = first === rig.animationActions.run ? 'run' : first === rig.animationActions.walk ? 'walk' : 'idle';
+      }
+      if (!Object.keys(rig.animationActions).length) {
+        console.warn('Capuchin GLB loaded but its clip names were not recognized; model will remain static.');
+      }
+    }
   } catch (error) {
     console.warn('Detailed monkey model unavailable; using built-in monkey.', error);
   }
