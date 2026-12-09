@@ -11,17 +11,32 @@ async function exists(path) {
   try { await access(path, constants.F_OK); return true; } catch { return false; }
 }
 
-function looksLikeGlb(bytes) {
-  return bytes.byteLength > 100_000 &&
-    bytes[0] === 0x67 && bytes[1] === 0x6c &&
-    bytes[2] === 0x54 && bytes[3] === 0x46;
+function readGlbJson(bytes) {
+  if (bytes.byteLength < 20 || bytes[0] !== 0x67 || bytes[1] !== 0x6c ||
+      bytes[2] !== 0x54 || bytes[3] !== 0x46) return null;
+  const jsonLength = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength).getUint32(12, true);
+  const jsonStart = 20;
+  if (jsonLength <= 0 || jsonStart + jsonLength > bytes.byteLength) return null;
+  try {
+    return JSON.parse(new TextDecoder().decode(bytes.subarray(jsonStart, jsonStart + jsonLength)));
+  } catch {
+    return null;
+  }
 }
 
-async function saveGlb(url, path, label) {
+async function saveGlb(url, path, label, requireAnimation = false) {
   const response = await fetch(url, { redirect: 'follow' });
   if (!response.ok) throw new Error(`${label}: HTTP ${response.status}`);
   const bytes = new Uint8Array(await response.arrayBuffer());
-  if (!looksLikeGlb(bytes)) throw new Error(`${label}: response is not a valid GLB file`);
+  const gltfJson = readGlbJson(bytes);
+  if (bytes.byteLength < 100_000 || !gltfJson) throw new Error(`${label}: response is not a valid GLB file`);
+  if (requireAnimation) {
+    const clips = (gltfJson.animations ?? []).map((clip) => String(clip.name ?? '').toLowerCase());
+    if (!clips.some((name) => name.includes('run') || name.includes('walk')) ||
+        !clips.some((name) => name.includes('idle'))) {
+      throw new Error(`${label}: expected Idle and Run/Walk clips were not found`);
+    }
+  }
   await mkdir(dirname(path), { recursive: true });
   await writeFile(path, bytes);
   console.log(`Bundled ${label} (${bytes.byteLength} bytes).`);
@@ -68,7 +83,7 @@ if (!(await exists(animatedPath))) {
     let downloaded = false;
     for (const url of urls) {
       try {
-        await saveGlb(url, animatedPath, 'animated Capuchin model');
+        await saveGlb(url, animatedPath, 'animated Capuchin model', true);
         downloaded = true;
         break;
       } catch (error) {
