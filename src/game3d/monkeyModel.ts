@@ -277,7 +277,7 @@ export function createMonkeyRig(): MonkeyRig {
   contactShadow.position.y = 0.03;
   root.add(contactShadow);
 
-  // Load a detailed CC0 Capuchin model asynchronously. If loading fails, the
+  // Load the bundled CC0 Capuchin model asynchronously from the app's own assets. If loading fails, the
   // original procedural monkey remains visible as a safe offline fallback.
   void attachRealisticMonkey(bodyPivot);
 
@@ -395,7 +395,7 @@ export function updateMonkeyAnimation(
 }
 
 
-const REAL_MONKEY_GLB = 'https://cdn.mint.gg/owned-artifacts/24a574f958b4280c64db58d2b553ea1a0519cba985b7c06febe1c498bb6eaff4';
+const REAL_MONKEY_GLB = '/models/capuchin.glb';
 
 async function attachRealisticMonkey(bodyPivot: THREE.Group): Promise<void> {
   try {
