@@ -279,7 +279,7 @@ export function createMonkeyRig(): MonkeyRig {
 
   // Load the bundled CC0 Capuchin model asynchronously from the app's own assets. If loading fails, the
   // original procedural monkey remains visible as a safe offline fallback.
-  void attachRealisticMonkey(bodyPivot);
+  void attachRealisticMonkey(bodyPivot, [armL, armR, legL, legR, tailBase, tailMid, tailTip]);
 
   return {
     root,
@@ -397,7 +397,10 @@ export function updateMonkeyAnimation(
 
 const REAL_MONKEY_GLB = '/models/capuchin.glb';
 
-async function attachRealisticMonkey(bodyPivot: THREE.Group): Promise<void> {
+async function attachRealisticMonkey(
+  bodyPivot: THREE.Group,
+  animatedParts: THREE.Object3D[]
+): Promise<void> {
   try {
     const gltf = await new GLTFLoader().loadAsync(REAL_MONKEY_GLB);
     const model = gltf.scene;
@@ -421,10 +424,13 @@ async function attachRealisticMonkey(bodyPivot: THREE.Group): Promise<void> {
     const scaledBounds = new THREE.Box3().setFromObject(model);
     model.position.y = -0.85 - scaledBounds.min.y;
 
-    // Keep the existing procedural rig as the offline fallback. Once the
-    // detailed model is ready, hide its meshes while preserving bodyPivot's
-    // existing run/jump/slide body motion and invulnerability visibility.
-    for (const child of bodyPivot.children) child.visible = false;
+    // Keep the detailed static monkey for its realistic body, but retain the
+    // articulated procedural arms, legs and tail so RUN/JUMP/SLIDE still move.
+    // Hiding every child here used to disable the visible limb animation.
+    const animatedSet = new Set(animatedParts);
+    for (const child of bodyPivot.children) {
+      if (!animatedSet.has(child)) child.visible = false;
+    }
     bodyPivot.add(model);
   } catch (error) {
     console.warn('Detailed monkey model unavailable; using built-in monkey.', error);
