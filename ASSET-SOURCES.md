@@ -16,4 +16,4 @@ The model is used as a visual replacement only; the existing game movement, swip
 
 - Runtime: the model is loaded from `/models/capuchin.glb` bundled with the app/site. No CDN request is made during gameplay.
 - Build/setup: the first development or production build needs internet once to fetch the model. Keep `public/models/capuchin.glb` in the built package so it remains available offline.
-- Animation: the source GLB is static (no skeleton or animation clips); current character-level body movement remains, but limb-level running animation is not included.
+- Animation: the source GLB is a static mesh (no skeleton or animation clips). The game keeps its existing procedural arms, legs, and tail visible and animates those parts for run/jump/slide, while the detailed GLB supplies the realistic main body. This is a layered visual solution, not skeletal animation of the GLB itself.
