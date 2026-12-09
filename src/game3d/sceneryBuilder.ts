@@ -377,7 +377,11 @@ export function buildWorldGeometry(
           if (i < cs.samples.length - 1 && j < terrainOffsets.length - 1) {
             const a = i * terrainOffsets.length + j;
             const b = a + terrainOffsets.length;
-            indices.push(a, a + 1, b, a + 1, b + 1, b);
+            if (side === 1) {
+              indices.push(a, a + 1, b, a + 1, b + 1, b);
+            } else {
+              indices.push(a, b, a + 1, a + 1, b, b + 1);
+            }
           }
         }
       }
