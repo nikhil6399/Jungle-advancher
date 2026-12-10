@@ -78,6 +78,65 @@ export function createJungleTextures(renderer: THREE.WebGLRenderer): JungleTextu
       ctx.lineTo(px + (i % 2 ? 4 : -3), py - 3 - (i % 4));
       ctx.stroke();
     }
+
+    // Fine photographic-style ground breakup: compacted footprints, shallow
+    // wheel-like erosion, tiny gravel and scattered broadleaf litter. The
+    // deterministic pattern keeps the texture stable across builds.
+    let groundSeed = 73191;
+    const groundRand = () => {
+      groundSeed = (groundSeed * 16807) % 2147483647;
+      return (groundSeed - 1) / 2147483646;
+    };
+    for (let i = 0; i < 2600; i++) {
+      const px = groundRand() * w;
+      const py = groundRand() * h;
+      const rx = 0.45 + groundRand() * 2.1;
+      const ry = 0.35 + groundRand() * 1.25;
+      const shade = groundRand();
+      ctx.fillStyle = shade > 0.52
+        ? 'rgba(37,24,15,0.20)'
+        : shade > 0.25
+          ? 'rgba(206,157,96,0.19)'
+          : 'rgba(224,211,170,0.16)';
+      ctx.beginPath();
+      ctx.ellipse(px, py, rx, ry, groundRand() * Math.PI, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    // Individual fallen leaves with a central vein, not repeated flat dots.
+    for (let i = 0; i < 115; i++) {
+      const px = groundRand() * w;
+      const py = groundRand() * h;
+      const angle = groundRand() * Math.PI;
+      ctx.save();
+      ctx.translate(px, py);
+      ctx.rotate(angle);
+      ctx.fillStyle = i % 3 === 0 ? 'rgba(83,103,38,0.78)' : 'rgba(151,91,39,0.72)';
+      ctx.beginPath();
+      ctx.ellipse(0, 0, 4.2, 1.65, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(224,194,126,0.42)';
+      ctx.lineWidth = 0.55;
+      ctx.beginPath();
+      ctx.moveTo(-3.3, 0);
+      ctx.lineTo(3.3, 0);
+      ctx.stroke();
+      ctx.restore();
+    }
+    // Soft, irregular compacted-earth grooves along the direction of travel.
+    for (let i = 0; i < 42; i++) {
+      const x = 34 + groundRand() * (w - 68);
+      const y = groundRand() * h;
+      ctx.strokeStyle = 'rgba(48,29,18,0.11)';
+      ctx.lineWidth = 0.7 + groundRand() * 1.2;
+      ctx.beginPath();
+      ctx.moveTo(x, y);
+      ctx.bezierCurveTo(
+        x + (groundRand() - 0.5) * 8, y + 9,
+        x + (groundRand() - 0.5) * 8, y + 18,
+        x + (groundRand() - 0.5) * 7, y + 28
+      );
+      ctx.stroke();
+    }
   }, maxAniso, 1, 2);
 
   // 2. Waterfall Valley wet cobblestone path
